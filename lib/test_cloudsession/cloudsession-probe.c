@@ -11,6 +11,8 @@
 
 #include <chiaki/cloudsession.h>
 #include <chiaki/log.h>
+#include <netinet/in.h>
+#include <chiaki/remote/holepunch.h>
 
 #include "cloudsession_internal.h"  // cc_kamaji_resolve
 
@@ -36,6 +38,11 @@ int main(int argc, char **argv)
 
 	ChiakiCloudProvisionConfig cfg;
 	memset(&cfg, 0, sizeof(cfg));
+	char duid[CHIAKI_DUID_STR_SIZE];
+	size_t duid_size = sizeof(duid);
+	if(chiaki_holepunch_generate_client_device_uid(duid, &duid_size) != CHIAKI_ERR_SUCCESS)
+		return 1;
+	cfg.duid = duid;
 	cfg.service_type = env_or("SERVICE", "psnow");
 	cfg.game_identifier = product;
 	cfg.game_name = "probe";
@@ -72,7 +79,6 @@ int main(int argc, char **argv)
 
 	char ent[128] = "", plat[8] = "";
 	char *err = NULL;
-	char duid[64] = "00000007004100800123456789abcdef0123456789abcdef";
 	ChiakiErrorCode e = cc_kamaji_resolve(&log, &cfg, duid, ent, plat, &err);
 	printf("\n== KAMAJI err=%d ent=%s plat=%s err=%s\n", e, ent, plat, err ? err : "(none)");
 	free(err);

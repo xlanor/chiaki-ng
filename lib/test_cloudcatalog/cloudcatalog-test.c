@@ -9,6 +9,8 @@
 
 #include <chiaki/cloudcatalog.h>
 #include <chiaki/log.h>
+#include <netinet/in.h>
+#include <chiaki/remote/holepunch.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,7 +54,15 @@ int main(int argc, char *argv[])
 
 	ChiakiCloudCatalogConfig cfg;
 	memset(&cfg, 0, sizeof(cfg));
+	char duid[CHIAKI_DUID_STR_SIZE];
+	size_t duid_size = sizeof(duid);
+	if(chiaki_holepunch_generate_client_device_uid(duid, &duid_size) != CHIAKI_ERR_SUCCESS)
+	{
+		free(token);
+		return 1;
+	}
 	cfg.npsso = token;
+	cfg.duid = duid;
 	cfg.locale = locale;
 	cfg.cache_dir = cache_dir;
 	cfg.force_refresh = force;

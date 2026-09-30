@@ -12,14 +12,6 @@
 
 #include <chiaki/cloudsession.h>
 
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <netinet/in.h>             // INET6_ADDRSTRLEN (needed by holepunch.h)
-#endif
-#include <chiaki/remote/holepunch.h> // chiaki_holepunch_generate_client_device_uid
-
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -178,12 +170,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloud_provision_session(
 		return out->err;
 	}
 
-	// One shared client device uid for the Kamaji + Gaikai OAuth exchanges.
-	char duid[64];
-	size_t duid_size = sizeof(duid);
-	if(chiaki_holepunch_generate_client_device_uid(duid, &duid_size) != CHIAKI_ERR_SUCCESS)
+	// Use the caller's persistent device uid for every OAuth exchange.
+	if(!cfg->duid || !*cfg->duid)
 	{
-		out->err = CHIAKI_ERR_UNKNOWN;
+		out->err = CHIAKI_ERR_INVALID_DATA;
 		return out->err;
 	}
 
@@ -194,7 +184,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloud_provision_session(
 	// (offline, DNS, TLS) says nothing about the token; sending the user to re-login
 	// for a network blip would be wrong, and platforms show unmatched messages verbatim
 	// in their generic error dialog.
-	ChiakiErrorCode auth_err = cc_authorize_check(log, cfg, duid);
+	ChiakiErrorCode auth_err = cc_authorize_check(log, cfg, cfg->duid);
 	if(auth_err != CHIAKI_ERR_SUCCESS)
 	{
 		out->error_message = strdup(auth_err == CHIAKI_ERR_NETWORK
@@ -212,7 +202,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloud_provision_session(
 		return out->err;
 	}
 
-	ChiakiErrorCode e = provision_once(log, cfg, duid, out);
+	ChiakiErrorCode e = provision_once(log, cfg, cfg->duid, out);
 
 	// One-shot fallback: an owned fast-path entitlement that Gaikai rejects
 	// (noGameForEntitlementId) -> re-run the full Kamaji resolve/acquire once.
@@ -226,7 +216,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloud_provision_session(
 		ChiakiCloudProvisionConfig cfg2 = *cfg;
 		cfg2.owned_entitlement_id = "";
 		cfg2.owned_platform = "";
-		e = provision_once(log, &cfg2, duid, out);
+		e = provision_once(log, &cfg2, cfg->duid, out);
 	}
 
 	out->err = e;

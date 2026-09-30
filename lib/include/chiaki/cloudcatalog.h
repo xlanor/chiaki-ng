@@ -2,7 +2,8 @@
 //
 // Unified PS Cloud catalog: single source of truth for Qt, Android and iOS.
 //
-// The platform supplies only npsso/locale/cache_dir and receives one JSON
+// The platform supplies npsso/locale/cache_dir and its persistent cloud DUID,
+// and receives one JSON
 // payload that is *display-and-stream ready*. Clients MUST NOT recompute
 // category, serviceType, platform, ownership or stream identifiers — every
 // value the UI renders and every routing value the stream/purchase actions
@@ -48,6 +49,7 @@ extern "C" {
 typedef struct chiaki_cloudcatalog_config_t
 {
 	const char *npsso;      /**< cookie value only (no "npsso=" prefix); may be NULL/empty for public fallback */
+	const char *duid;       /**< persistent client device UID; required for authenticated native fetches */
 	const char *locale;     /**< BCP-47, e.g. "en-US"; NULL => "en-US" */
 	const char *cache_dir;  /**< platform-supplied dir; lib owns every file inside */
 	bool force_refresh;     /**< bypass the on-disk unified cache (and intermediates) */
@@ -64,7 +66,8 @@ typedef struct chiaki_cloudcatalog_result_t
  * Fetch (or load from cache) the unified cloud catalog and return it as JSON.
  *
  * Blocking / single-threaded: call from a worker thread. Performs all OAuth
- * exchanges internally from @c config->npsso; never persists tokens. On a
+ * exchanges internally from @c config->npsso using @c config->duid; never
+ * persists tokens. On a
  * unified-cache hit it performs no network I/O.
  *
  * The JSON envelope (see CHIAKI_CLOUDCATALOG_SCHEMA_VERSION):

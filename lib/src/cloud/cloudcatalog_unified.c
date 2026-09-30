@@ -130,6 +130,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloudcatalog_fetch_unified(
 	const char *locale = (config->locale && *config->locale) ? config->locale : "en-US";
 	const char *npsso = config->npsso ? config->npsso : "";
 	bool force = config->force_refresh;
+	if(*npsso && (!config->duid || !*config->duid))
+	{
+		out->err = CHIAKI_ERR_INVALID_DATA;
+		return out->err;
+	}
 
 	cc_cache_ensure_dir(cache_dir);
 
@@ -168,7 +173,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloudcatalog_fetch_unified(
 	char store_country[8] = "", store_lang[8] = "";
 
 	bool apollo_complete = true;
-	CCNativeResult nr = cc_fetch_psnow_native(log, npsso, &apollo,
+	CCNativeResult nr = cc_fetch_psnow_native(log, npsso, config->duid, &apollo,
 		acct_country, sizeof(acct_country), acct_language, sizeof(acct_language),
 		store_country, sizeof(store_country), store_lang, sizeof(store_lang),
 		&apollo_complete);

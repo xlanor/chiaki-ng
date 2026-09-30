@@ -107,7 +107,22 @@ static MunitResult test_cancelled_before_start(const MunitParameter p[], void *d
 	return MUNIT_OK;
 }
 
+static MunitResult test_missing_duid_rejected(const MunitParameter p[], void *data)
+{
+	(void)p; (void)data;
+	ChiakiCloudProvisionConfig cfg;
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.npsso = "test-npsso";
+	cfg.service_type = "psnow";
+	ChiakiCloudProvisionResult out;
+	munit_assert_int(chiaki_cloud_provision_session(&cfg, &out, NULL), ==, CHIAKI_ERR_INVALID_DATA);
+	munit_assert_int(out.err, ==, CHIAKI_ERR_INVALID_DATA);
+	chiaki_cloud_provision_result_fini(&out);
+	return MUNIT_OK;
+}
+
 MunitTest tests_cloudsession_kamaji[] = {
+	{ "/missing_duid_rejected", test_missing_duid_rejected, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_picks_gd", test_gd_fallback_picks_gd, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_title_match", test_gd_fallback_title_match, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_none", test_gd_fallback_none, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },

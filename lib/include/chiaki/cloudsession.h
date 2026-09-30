@@ -30,7 +30,8 @@ extern "C" {
 
 /**
  * Inputs for one provisioning attempt. All strings are borrowed (the caller
- * owns them and they must outlive the call). NULL is treated as "".
+ * owns them and they must outlive the call). Optional string fields treat
+ * NULL as ""; npsso and duid are required.
  */
 typedef struct chiaki_cloud_provision_config_t
 {
@@ -41,6 +42,7 @@ typedef struct chiaki_cloud_provision_config_t
 	                                   *   name is a separate StreamSessionConnectInfo.game_name,
 	                                   *   which the cloud path has never wired up -- pre-existing.) */
 	const char *npsso;                /**< cookie value only (no "npsso=" prefix) */
+	const char *duid;                 /**< persistent client device UID shared with catalog OAuth */
 	const char *store_country;        /**< resolvedStoreCountry for the step0_5d container URL */
 	const char *store_lang;           /**< resolvedStoreLang for the step0_5d container URL */
 	const char *owned_entitlement_id; /**< owned-PSNOW fast-path entitlement, or "" */

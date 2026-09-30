@@ -215,7 +215,7 @@ bool cc_parse_container_store_locale(const char *base_url,
  * out_store_country / out_store_lang receive the /container/{CC}/{lang}/ segments
  * parsed from the server base_url on CC_NATIVE_OK (empty when unavailable).
  */
-CCNativeResult cc_fetch_psnow_native(ChiakiLog *log, const char *npsso, struct json_object **out_games,
+CCNativeResult cc_fetch_psnow_native(ChiakiLog *log, const char *npsso, const char *duid, struct json_object **out_games,
 	char *out_country, size_t cc_sz, char *out_language, size_t lang_sz,
 	char *out_store_country, size_t store_cc_sz, char *out_store_lang, size_t store_lang_sz,
 	bool *out_complete);

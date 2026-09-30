@@ -16,8 +16,6 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #endif
-#include <chiaki/remote/holepunch.h>
-
 #include <curl/curl.h>
 
 #include <ctype.h>
@@ -419,7 +417,7 @@ static bool psnow_fetch_category(ChiakiLog *log, const char *cat_url, struct jso
 	return true;
 }
 
-CCNativeResult cc_fetch_psnow_native(ChiakiLog *log, const char *npsso, struct json_object **out_games,
+CCNativeResult cc_fetch_psnow_native(ChiakiLog *log, const char *npsso, const char *duid, struct json_object **out_games,
 	char *out_country, size_t cc_sz, char *out_language, size_t lang_sz,
 	char *out_store_country, size_t store_cc_sz, char *out_store_lang, size_t store_lang_sz,
 	bool *out_complete)
@@ -435,10 +433,7 @@ CCNativeResult cc_fetch_psnow_native(ChiakiLog *log, const char *npsso, struct j
 		out_store_lang[0] = 0;
 	if(!npsso || !*npsso)
 		return CC_NATIVE_AUTH_ERROR;
-
-	size_t duid_size = CHIAKI_DUID_STR_SIZE;
-	char duid[CHIAKI_DUID_STR_SIZE];
-	if(chiaki_holepunch_generate_client_device_uid(duid, &duid_size) != CHIAKI_ERR_SUCCESS)
+	if(!duid || !*duid)
 		return CC_NATIVE_FATAL;
 
 	char code[1024];
