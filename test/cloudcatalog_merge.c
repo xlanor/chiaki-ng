@@ -9,6 +9,7 @@
 
 #include "../lib/src/cloud/cloudcatalog_internal.h"
 #include <chiaki/cloudcatalog.h>
+#include <chiaki/cloudclock.h>
 #include "test_log.h"
 
 #include <json-c/json.h>
@@ -478,6 +479,164 @@ static MunitResult test_direct_ps5_filters_non_games(const MunitParameter params
 	return MUNIT_OK;
 }
 
+static int64_t available_ms(struct json_object *g)
+{
+	struct json_object *v = NULL;
+	munit_assert_true(json_object_object_get_ex(g, "availableFromMs", &v));
+	return json_object_get_int64(v);
+}
+
+static struct json_object *assemble_owned(const char *owned_json, struct json_object **xref_out)
+{
+	struct json_object *owned = parse(owned_json);
+	struct json_object *empty = json_object_new_array();
+	struct json_object *aliases = json_object_new_object();
+	struct json_object *components = json_object_new_object();
+	struct json_object *xref = cc_build_owned_cross_ref(get_test_log(), empty, empty, empty,
+		aliases, owned, components);
+	CCAssembleInput in = { 0 };
+	in.owned_cross_ref = xref;
+	in.native_mode = true;
+	struct json_object *env = cc_assemble_unified_catalog(get_test_log(), &in);
+	json_object_put(components);
+	json_object_put(aliases);
+	json_object_put(empty);
+	json_object_put(owned);
+	*xref_out = xref;
+	return env;
+}
+
+static MunitResult test_preorder_release_time(const MunitParameter params[], void *user)
+{
+	(void)params; (void)user;
+	struct json_object *xref;
+	struct json_object *env = assemble_owned(
+		"[{\"active_date\":\"2026-10-05T23:00:00Z\",\"active_flag\":true,\"entitlement_type\":5,\"feature_type\":3,"
+		"\"id\":\"UP0082-PPSA35901_00-KHHD1525RMX00000\",\"preorder_flag\":true,"
+		"\"product_id\":\"UP0082-PPSA35901_00-KHCOLLECTION00EN\","
+		"\"game_meta\":{\"name\":\"KINGDOM HEARTS -HD 1.5+2.5 ReMIX-\",\"package_type\":\"PSGD\"}},"
+		"{\"active_flag\":true,\"feature_type\":3,\"preorder_flag\":true,"
+		"\"id\":\"UP0001-PPSA00001_00-DATELESS0000000\",\"product_id\":\"UP0001-PPSA00001_00-DATELESS0000000\","
+		"\"game_meta\":{\"name\":\"Dateless\",\"package_type\":\"PSGD\"}},"
+		"{\"active_date\":\"2024-02-29T00:00:00Z\",\"active_flag\":true,\"feature_type\":3,\"preorder_flag\":true,"
+		"\"id\":\"UP0001-PPSA00002_00-RELEASED0000000\",\"product_id\":\"UP0001-PPSA00002_00-RELEASED0000000\","
+		"\"game_meta\":{\"name\":\"Released\",\"package_type\":\"PSGD\"}},"
+		"{\"active_flag\":true,\"feature_type\":3,"
+		"\"id\":\"UP0001-PPSA00003_00-ORDINARY0000000\",\"product_id\":\"UP0001-PPSA00003_00-ORDINARY0000000\","
+		"\"game_meta\":{\"name\":\"Ordinary\",\"package_type\":\"PSGD\"}}]", &xref);
+	struct json_object *games = games_of(env);
+	munit_assert_int64(available_ms(find_pid(games, "UP0082-PPSA35901_00-KHHD1525RMX00000")), ==, 1791241200000LL);
+	munit_assert_int64(available_ms(find_pid(games, "UP0001-PPSA00001_00-DATELESS0000000")), ==, CHIAKI_CLOUD_RELEASE_DATE_UNKNOWN);
+	munit_assert_int64(available_ms(find_pid(games, "UP0001-PPSA00002_00-RELEASED0000000")), ==, 1709164800000LL);
+	munit_assert_int64(available_ms(find_pid(games, "UP0001-PPSA00003_00-ORDINARY0000000")), ==, 0);
+	json_object_put(env);
+	json_object_put(xref);
+	return MUNIT_OK;
+}
+
+static MunitResult test_preorder_owned_copy_wins(const MunitParameter params[], void *user)
+{
+	(void)params; (void)user;
+	struct json_object *xref;
+	struct json_object *env = assemble_owned(
+		"[{\"active_flag\":true,\"feature_type\":3,\"preorder_flag\":true,"
+		"\"id\":\"UP0001-PPSA00001_00-GAME000000000000\",\"product_id\":\"UP0001-PPSA00001_00-GAME000000000000\","
+		"\"game_meta\":{\"name\":\"Game\",\"package_type\":\"PSGD\"}},"
+		"{\"active_date\":\"1970-01-01T00:00:01Z\",\"active_flag\":true,\"feature_type\":3,"
+		"\"id\":\"UP0001-PPSA00001_00-GAME000000000000\",\"product_id\":\"UP0001-PPSA00001_00-GAME000000000000\","
+		"\"game_meta\":{\"name\":\"Game\",\"package_type\":\"PSGD\"}}]", &xref);
+	struct json_object *games = games_of(env);
+	munit_assert_int(count_pid(games, "UP0001-PPSA00001_00-GAME000000000000"), ==, 1);
+	munit_assert_int64(available_ms(find_pid(games, "UP0001-PPSA00001_00-GAME000000000000")), ==, 1000);
+	json_object_put(env);
+	json_object_put(xref);
+	return MUNIT_OK;
+}
+
+static MunitResult test_preorder_survives_browse_merge(const MunitParameter params[], void *user)
+{
+	(void)params; (void)user;
+	struct json_object *owned = parse(
+		"[{\"active_date\":\"2026-10-05T23:00:00Z\",\"active_flag\":true,\"feature_type\":3,\"preorder_flag\":true,"
+		"\"id\":\"UP0082-PPSA35901_00-KHHD1525RMX00000\",\"product_id\":\"UP0082-PPSA35901_00-KHHD1525RMX00000\","
+		"\"game_meta\":{\"name\":\"KH\",\"package_type\":\"PSGD\"}}]");
+	struct json_object *browse = parse(
+		"[{\"productId\":\"UP0082-PPSA35901_00-KHHD1525RMX00000\",\"name\":\"KH\",\"device\":[\"PS5\"],\"streamingSupported\":true}]");
+	struct json_object *empty = json_object_new_array();
+	struct json_object *aliases = json_object_new_object();
+	struct json_object *components = json_object_new_object();
+	struct json_object *xref = cc_build_owned_cross_ref(get_test_log(), empty, empty, empty,
+		aliases, owned, components);
+	CCAssembleInput in = { 0 };
+	in.imagic_browse = browse;
+	in.owned_cross_ref = xref;
+	in.native_mode = true;
+	struct json_object *env = cc_assemble_unified_catalog(get_test_log(), &in);
+	struct json_object *games = games_of(env);
+	munit_assert_int(count_pid(games, "UP0082-PPSA35901_00-KHHD1525RMX00000"), ==, 1);
+	struct json_object *g = find_pid(games, "UP0082-PPSA35901_00-KHHD1525RMX00000");
+	munit_assert_true(cc_json_bool(g, "isOwned"));
+	munit_assert_int64(available_ms(g), ==, 1791241200000LL);
+	json_object_put(env);
+	json_object_put(xref);
+	json_object_put(components);
+	json_object_put(aliases);
+	json_object_put(empty);
+	json_object_put(browse);
+	json_object_put(owned);
+	return MUNIT_OK;
+}
+
+static MunitResult test_cloud_clock(const MunitParameter params[], void *user)
+{
+	(void)params; (void)user;
+	int64_t ms = 0;
+	munit_assert_true(chiaki_cloud_clock_parse_sony_date("2026-10-05T23:00:00Z", &ms));
+	munit_assert_int64(ms, ==, 1791241200000LL);
+	munit_assert_true(chiaki_cloud_clock_parse_sony_date("2026-10-05T23:00:00.123Z", &ms));
+	munit_assert_int64(ms, ==, 1791241200123LL);
+	munit_assert_true(chiaki_cloud_clock_parse_sony_date("2026-10-06T01:00:00+02:00", &ms));
+	munit_assert_int64(ms, ==, 1791241200000LL);
+	munit_assert_false(chiaki_cloud_clock_parse_sony_date("", &ms));
+	munit_assert_false(chiaki_cloud_clock_parse_sony_date("not a date", &ms));
+
+	munit_assert_true(chiaki_cloud_clock_parse_http_date("Thu, 01 Oct 2026 17:00:00 GMT", &ms));
+	munit_assert_int64(ms, ==, 1790874000000LL);
+	munit_assert_false(chiaki_cloud_clock_parse_http_date("garbage", &ms));
+
+	munit_assert_true(chiaki_cloud_clock_is_sony_host("commerce.api.np.km.playstation.net", 34));
+	munit_assert_true(chiaki_cloud_clock_is_sony_host("sony.com", 8));
+	munit_assert_false(chiaki_cloud_clock_is_sony_host("evilsony.com", 12));
+
+	chiaki_cloud_clock_reset();
+	munit_assert_false(chiaki_cloud_clock_now_at(5000, &ms));
+
+	const char *headers = "HTTP/1.1 200 OK\r\ndate: Thu, 01 Oct 2026 17:00:00 GMT\r\n\r\n";
+	chiaki_cloud_clock_record_response("https://example.com/x", headers, strlen(headers));
+	munit_assert_false(chiaki_cloud_clock_now_at(5000, &ms));
+	chiaki_cloud_clock_record_response("https://notsony.com/x", headers, strlen(headers));
+	munit_assert_false(chiaki_cloud_clock_now_at(5000, &ms));
+
+	chiaki_cloud_clock_record(1790874000000LL, 5000);
+	munit_assert_true(chiaki_cloud_clock_now_at(5000, &ms));
+	munit_assert_int64(ms, ==, 1790874000000LL);
+	munit_assert_true(chiaki_cloud_clock_now_at(65000, &ms));
+	munit_assert_int64(ms, ==, 1790874060000LL);
+
+	chiaki_cloud_clock_reset();
+	chiaki_cloud_clock_record_response("https://ca.account.sony.com:443/api/authz", headers, strlen(headers));
+	munit_assert_true(chiaki_cloud_clock_now_ms(&ms));
+	munit_assert_int64(ms, >=, 1790874000000LL);
+	munit_assert_int64(ms, <, 1790874000000LL + 60000);
+
+	munit_assert_false(chiaki_cloud_is_released(1791241200000LL, 1791241200000LL - 1));
+	munit_assert_true(chiaki_cloud_is_released(1791241200000LL, 1791241200000LL));
+	munit_assert_true(chiaki_cloud_is_released(0, 0));
+	munit_assert_false(chiaki_cloud_is_released(CHIAKI_CLOUD_RELEASE_DATE_UNKNOWN, CHIAKI_CLOUD_RELEASE_DATE_UNKNOWN - 1));
+	chiaki_cloud_clock_reset();
+	return MUNIT_OK;
+}
+
 MunitTest tests_cloudcatalog_merge[] = {
 	{ "/apollo_dedup", test_apollo_dedup, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/device_based_ps5", test_device_based_ps5, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
@@ -491,5 +650,9 @@ MunitTest tests_cloudcatalog_merge[] = {
 	{ "/imagic_visibility_identity_and_supplement_gate", test_imagic_visibility_identity_and_supplement_gate, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/direct_ps5_catalog_enrichment_preserves_owned_identifier", test_direct_ps5_catalog_enrichment_preserves_owned_identifier, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/direct_ps5_filters_non_games", test_direct_ps5_filters_non_games, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/preorder_release_time", test_preorder_release_time, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/preorder_owned_copy_wins", test_preorder_owned_copy_wins, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/preorder_survives_browse_merge", test_preorder_survives_browse_merge, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/cloud_clock", test_cloud_clock, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };

@@ -44,7 +44,7 @@ extern "C" {
  *     fallback regions; invalidates v5-v7 caches that held only the PS3 child.
  * v9: PS5 Library rows are built directly from sanitized PPSA entitlements;
  *     catalog matches only enrich art/streamability, and edition identity includes title. */
-#define CHIAKI_CLOUDCATALOG_SCHEMA_VERSION 9
+#define CHIAKI_CLOUDCATALOG_SCHEMA_VERSION 10
 
 typedef struct chiaki_cloudcatalog_config_t
 {

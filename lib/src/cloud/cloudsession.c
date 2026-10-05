@@ -10,6 +10,7 @@
 #include "cloudsession_internal.h"
 #include "curl_http.h"
 
+#include <chiaki/cloudclock.h>
 #include <chiaki/cloudsession.h>
 
 #include <stdlib.h>
@@ -192,6 +193,20 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloud_provision_session(
 			: "AUTHORIZATION_FAILED");
 		out->err = auth_err == CHIAKI_ERR_NETWORK ? CHIAKI_ERR_NETWORK : CHIAKI_ERR_UNKNOWN;
 		return out->err;
+	}
+
+	if(cfg->available_from_ms > 0)
+	{
+		int64_t sony_now = 0;
+		bool known = chiaki_cloud_clock_now_ms(&sony_now);
+		if(!known || !chiaki_cloud_is_released(cfg->available_from_ms, sony_now))
+		{
+			CHIAKI_LOGW(log, "[CLOUDSESSION] blocking unreleased title until %lld (Sony time %s%lld)",
+				(long long)cfg->available_from_ms, known ? "" : "unknown ", (long long)sony_now);
+			out->error_message = strdup("GAME_NOT_RELEASED");
+			out->err = CHIAKI_ERR_UNKNOWN;
+			return out->err;
+		}
 	}
 
 	// Poll between the pre-flight and the real flow (header contract: "polled

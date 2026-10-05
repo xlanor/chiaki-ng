@@ -2,6 +2,8 @@
 
 #include "curl_http.h"
 
+#include <chiaki/cloudclock.h>
+
 #include <curl/curl.h>
 
 #include <ctype.h>
@@ -154,6 +156,11 @@ CHIAKI_EXPORT void cc_http_set_transport(CCHttpTransportFn fn, void *user)
 	g_cc_transport_user = user;
 }
 
+static ChiakiErrorCode cc_http_perform_curl(
+	ChiakiLog *log,
+	const CCHttpRequest *request,
+	CCHttpResponse *response);
+
 CHIAKI_EXPORT ChiakiErrorCode cc_http_perform(
 	ChiakiLog *log,
 	const CCHttpRequest *request,
@@ -162,9 +169,29 @@ CHIAKI_EXPORT ChiakiErrorCode cc_http_perform(
 	if(!request || !request->url || !response)
 		return CHIAKI_ERR_INVALID_DATA;
 
-	if(g_cc_transport)
-		return g_cc_transport(log, request, response, g_cc_transport_user);
+	CCHttpRequest captured = *request;
+	captured.capture_headers = true;
+	ChiakiErrorCode err = g_cc_transport
+		? g_cc_transport(log, &captured, response, g_cc_transport_user)
+		: cc_http_perform_curl(log, &captured, response);
+	if(err != CHIAKI_ERR_SUCCESS)
+		return err;
 
+	chiaki_cloud_clock_record_response(request->url, response->headers, response->headers_size);
+	if(!request->capture_headers)
+	{
+		free(response->headers);
+		response->headers = NULL;
+		response->headers_size = 0;
+	}
+	return err;
+}
+
+static ChiakiErrorCode cc_http_perform_curl(
+	ChiakiLog *log,
+	const CCHttpRequest *request,
+	CCHttpResponse *response)
+{
 	memset(response, 0, sizeof(*response));
 
 	CURL *curl = easy_init_logged(log);

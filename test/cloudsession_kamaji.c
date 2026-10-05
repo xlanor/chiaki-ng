@@ -11,8 +11,11 @@
 #include <munit.h>
 
 #include "../lib/src/cloud/cloudsession_internal.h"
+#include "../lib/src/cloud/curl_http.h"
+#include <chiaki/cloudclock.h>
 
 #include <json-c/json.h>
+#include <stdlib.h>
 #include <string.h>
 
 static struct json_object *parse(const char *s)
@@ -121,11 +124,100 @@ static MunitResult test_missing_duid_rejected(const MunitParameter p[], void *da
 	return MUNIT_OK;
 }
 
+typedef struct gate_transport_t
+{
+	int calls;
+	const char *headers;
+} GateTransport;
+
+static ChiakiErrorCode gate_transport(ChiakiLog *log, const CCHttpRequest *request,
+	CCHttpResponse *response, void *user)
+{
+	(void)log; (void)request;
+	GateTransport *t = user;
+	memset(response, 0, sizeof(*response));
+	t->calls++;
+	response->status_code = 200;
+	if(t->headers)
+	{
+		response->headers = strdup(t->headers);
+		response->headers_size = strlen(t->headers);
+	}
+	return CHIAKI_ERR_SUCCESS;
+}
+
+static bool cancelled_after_first_call(void *user)
+{
+	return ((GateTransport *)user)->calls > 0;
+}
+
+static ChiakiErrorCode run_gate(GateTransport *t, int64_t available_from_ms, ChiakiCloudProvisionResult *out)
+{
+	chiaki_cloud_clock_reset();
+	cc_http_set_transport(gate_transport, t);
+	ChiakiCloudProvisionConfig cfg;
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.npsso = "test-npsso";
+	cfg.duid = "test-duid";
+	cfg.service_type = "pscloud";
+	cfg.game_identifier = "UP0082-PPSA35901_00-KHHD1525RMX00000";
+	cfg.available_from_ms = available_from_ms;
+	cfg.is_cancelled = cancelled_after_first_call;
+	cfg.user = t;
+	ChiakiErrorCode err = chiaki_cloud_provision_session(&cfg, out, NULL);
+	cc_http_set_transport(NULL, NULL);
+	chiaki_cloud_clock_reset();
+	return err;
+}
+
+static const char *const sony_date_headers = "HTTP/1.1 200 OK\r\nDate: Thu, 01 Oct 2026 17:00:00 GMT\r\n\r\n";
+
+static MunitResult test_unreleased_blocked_by_sony_clock(const MunitParameter p[], void *data)
+{
+	(void)p; (void)data;
+	GateTransport t = { 0, sony_date_headers };
+	ChiakiCloudProvisionResult out;
+	munit_assert_int(run_gate(&t, 1791241200000LL, &out), ==, CHIAKI_ERR_UNKNOWN);
+	munit_assert_string_equal(out.error_message, "GAME_NOT_RELEASED");
+	munit_assert_int(t.calls, ==, 1);
+	chiaki_cloud_provision_result_fini(&out);
+	return MUNIT_OK;
+}
+
+static MunitResult test_unreleased_blocked_without_sony_time(const MunitParameter p[], void *data)
+{
+	(void)p; (void)data;
+	GateTransport t = { 0, NULL };
+	ChiakiCloudProvisionResult out;
+	munit_assert_int(run_gate(&t, 1000, &out), ==, CHIAKI_ERR_UNKNOWN);
+	munit_assert_string_equal(out.error_message, "GAME_NOT_RELEASED");
+	chiaki_cloud_provision_result_fini(&out);
+	return MUNIT_OK;
+}
+
+static MunitResult test_released_passes_gate(const MunitParameter p[], void *data)
+{
+	(void)p; (void)data;
+	GateTransport t = { 0, sony_date_headers };
+	ChiakiCloudProvisionResult out;
+	munit_assert_int(run_gate(&t, 1790874000000LL, &out), ==, CHIAKI_ERR_CANCELED);
+	munit_assert_null(out.error_message);
+	chiaki_cloud_provision_result_fini(&out);
+
+	GateTransport none = { 0, NULL };
+	munit_assert_int(run_gate(&none, 0, &out), ==, CHIAKI_ERR_CANCELED);
+	chiaki_cloud_provision_result_fini(&out);
+	return MUNIT_OK;
+}
+
 MunitTest tests_cloudsession_kamaji[] = {
 	{ "/missing_duid_rejected", test_missing_duid_rejected, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_picks_gd", test_gd_fallback_picks_gd, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_title_match", test_gd_fallback_title_match, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/gd_fallback_none", test_gd_fallback_none, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ "/cancelled_before_start", test_cancelled_before_start, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/unreleased_blocked_by_sony_clock", test_unreleased_blocked_by_sony_clock, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/unreleased_blocked_without_sony_time", test_unreleased_blocked_without_sony_time, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/released_passes_gate", test_released_passes_gate, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };

@@ -10,12 +10,15 @@
 #include "cloudcatalog_internal.h"
 
 #include <chiaki/cloudcatalog.h>
+#include <chiaki/cloudclock.h>
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+static void merge_available_from(struct json_object *dst, struct json_object *src);
 
 // ---------------------------------------------------------------------------
 // Tiny string-keyed maps backed by json_object (last-write-wins like QMap):
@@ -601,6 +604,7 @@ static struct json_object *merge_owned_into_browse(struct json_object *browse,
 				cc_json_set_bool(existing, "plusCatalog",
 					cc_json_bool(existing, "plusCatalog") || cc_json_bool(owned_game, "plusCatalog"));
 				cc_json_set_str(existing, "serviceType", "pscloud");
+				merge_available_from(existing, owned_game);
 				continue;
 			}
 			if(cc_ieq(owned_service, "psnow")
@@ -612,6 +616,7 @@ static struct json_object *merge_owned_into_browse(struct json_object *browse,
 				if(*stream_id)
 					cc_json_set_str(existing, "id", stream_id);
 				cc_json_set_str(existing, "serviceType", "psnow");
+				merge_available_from(existing, owned_game);
 				continue;
 			}
 			if(cc_ieq(owned_service, "psnow"))
@@ -1004,6 +1009,51 @@ static bool owned_better(struct json_object *cand, struct json_object *cur)
 	return strcmp(cc_json_str(cand, "id"), cc_json_str(cur, "id")) < 0;
 }
 
+static bool available_from(struct json_object *o, int64_t *out)
+{
+	struct json_object *v = NULL;
+	if(!o || !json_object_object_get_ex(o, "availableFromMs", &v) || !v)
+		return false;
+	*out = json_object_get_int64(v);
+	return true;
+}
+
+static void set_available_from(struct json_object *o, int64_t ms)
+{
+	json_object_object_add(o, "availableFromMs", json_object_new_int64(ms));
+}
+
+static void stamp_available_from(struct json_object *ent)
+{
+	int64_t ms = 0;
+	if(!chiaki_cloud_clock_parse_sony_date(cc_json_str(ent, "active_date"), &ms))
+		ms = cc_json_bool(ent, "preorder_flag") ? CHIAKI_CLOUD_RELEASE_DATE_UNKNOWN : 0;
+	set_available_from(ent, ms);
+}
+
+static void merge_available_from(struct json_object *dst, struct json_object *src)
+{
+	int64_t src_ms, dst_ms;
+	if(!available_from(src, &src_ms))
+		return;
+	if(available_from(dst, &dst_ms) && dst_ms <= src_ms)
+		return;
+	set_available_from(dst, src_ms);
+}
+
+static void put_owned_ranked(struct json_object *owned_by_key, const char *key, struct json_object *entry)
+{
+	struct json_object *existing = objmap_get(owned_by_key, key);
+	if(!existing || owned_better(entry, existing))
+	{
+		if(existing)
+			merge_available_from(entry, existing);
+		objmap_put_last(owned_by_key, key, entry);
+	}
+	else
+		merge_available_from(existing, entry);
+}
+
 static const char *owned_concept_id(struct json_object *o, char *out, size_t out_sz)
 {
 	concept_id_string(o, "conceptId", out, out_sz);
@@ -1114,9 +1164,7 @@ static void emit_owned(struct json_object *ow, struct json_object *meta, bool fr
 	else
 		snprintf(key, sizeof(key), "u:%s:%s", product_id, entitlement_id);
 
-	struct json_object *existing = objmap_get(owned_by_key, key);
-	if(!existing || owned_better(entry, existing))
-		objmap_put_last(owned_by_key, key, entry);
+	put_owned_ranked(owned_by_key, key, entry);
 	json_object_put(entry);
 }
 
@@ -1302,9 +1350,7 @@ static void emit_direct_owned(struct json_object *ent, const char *stream_id,
 
 	char key[320];
 	snprintf(key, sizeof(key), "p:%s", stream_id);
-	struct json_object *existing = objmap_get(owned_by_key, key);
-	if(!existing || owned_better(entry, existing))
-		objmap_put_last(owned_by_key, key, entry);
+	put_owned_ranked(owned_by_key, key, entry);
 	json_object_put(entry);
 }
 
@@ -1395,6 +1441,7 @@ struct json_object *cc_build_owned_cross_ref(ChiakiLog *log,
 			continue;
 		struct json_object *ow = cc_json_clone(raw);
 		cc_sanitize_owned_service_type(ow);
+		stamp_available_from(ow);
 
 		const char *product_id = cc_json_str(ow, "product_id");
 		const char *entitlement_id = cc_json_str(ow, "id");

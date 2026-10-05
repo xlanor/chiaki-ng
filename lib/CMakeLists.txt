@@ -42,6 +42,7 @@ set(HEADER_FILES
 		include/chiaki/orientation.h
 		include/chiaki/bitstream.h
 		include/chiaki/cloudcatalog.h
+		include/chiaki/cloudclock.h
 		include/chiaki/cloudsession.h
 		include/chiaki/remote/holepunch.h
 		include/chiaki/remote/rudp.h
@@ -92,6 +93,7 @@ set(SOURCE_FILES
 		src/bitstream.c
 		src/cloud/curl_http.h
 		src/cloud/curl_http.c
+		src/cloud/cloudclock.c
 		src/cloud/cloudcatalog_internal.h
 		src/cloud/cloudcatalog_util.c
 		src/cloud/cloudcatalog_consts.c
